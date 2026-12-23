@@ -228,17 +228,59 @@ function draw(id,labels,s,pct,names,bc){
   const t=CT[id],T=col('--mut'),G=col('--line'),f=pct?(v=>v==null?'—':v.toFixed(1).replace('.',',')+'%'):(v=>v==null?'—':txt(v)),pie=t=='doughnut'||t=='pie';
   const ds=nm.map((n,y)=>({label:n,data:S.map(x=>x[y])}));
   const card=$('#'+id).closest('.c');let nt=card.querySelector('.pn');if(!nt){nt=document.createElement('p');nt.className='note pn';card.append(nt)}
-  nt.textContent=pie&&S.some(x=>x.some(v=>v<0))?'Giá trị âm không vẽ được trên biểu đồ tròn; xem số đầy đủ trong tooltip hoặc bảng.':'';
+  const gr=(id=='c1'||id=='c3'||id=='c5')&&K==2&&!pct;
+  const gv=S.map(x=>(x[0]>0&&x[1]!=null)?(x[1]-x[0])/x[0]*100:null);
+  const gf=v=>v==null?'—':(v>=0?'+':'-')+Math.abs(v).toFixed(1).replace('.',',')+'%';
+  const dl=L.length<=20,dense=L.length>12,vf=v=>v==null?'—':pct?v.toFixed(1).replace('.',',')+'%':(v/1e9).toFixed(1).replace('.',',');
+  nt.textContent=dense&&!pie?'Số trên cột là doanh thu '+nm[K-1]+' (tỷ đồng); rê chuột xem đủ hai năm và tăng trưởng.':(pie&&S.some(x=>x.some(v=>v<0))?'Giá trị âm không vẽ được trên biểu đồ tròn; xem số đầy đủ trong tooltip hoặc bảng.':(pie&&K==2?'Vòng ngoài là '+nm[1]+' (số đậm, đường liền), vòng trong là '+nm[0]+' (số mờ, đường đứt nét); số ngoài hình là tỷ trọng %.':(gr&&t!='line'?'Số trên cột là doanh thu (tỷ đồng); nhãn % là tăng trưởng so với cùng kỳ '+nm[0]+'.':'')));
   if(pie){
     ds.forEach(d=>{d.orig=d.data.slice();d.data=d.data.map(v=>Math.max(v||0,0));d.backgroundColor=L.map((_,i)=>PAL[i%PAL.length]);d.borderColor=col('--card')});
-    mk(id,{type:'doughnut',data:{labels:L,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},cutout:t=='pie'?0:'45%',
-      plugins:{legend:{position:'right',labels:{color:T}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${f(c.dataset.orig[c.dataIndex])}`}}}}});
+    if(K==2)ds.reverse();
+    const plabel={id:'plabel',afterDatasetsDraw(ch){if(!dl||dense)return;const ctx=ch.ctx;ctx.save();ctx.textBaseline='middle';
+      const R=ch.getDatasetMeta(0).data[0]?ch.getDatasetMeta(0).data[0].outerRadius:0,items=[];
+      ds.forEach((d,y)=>{const tot=d.orig.reduce((a,v)=>a+Math.max(v||0,0),0);if(tot<=0)return;ch.getDatasetMeta(y).data.forEach((el,i)=>{const v=d.orig[i];if(v==null||v<=0)return;const sh=v/tot*100;if(sh<1)return;
+        const mid=(el.startAngle+el.endAngle)/2;
+        items.push({y,i,el,ca:Math.cos(mid),sa:Math.sin(mid),tx:sh.toFixed(1).replace('.',',')+'%'})})});
+      items.forEach(o=>{o.r1=o.el.outerRadius+2;o.r2=o.y==0?R+20:R+48;
+        o.al=o.ca>0.25?'left':o.ca<-0.25?'right':'center';
+        o.lx=o.el.x+o.ca*(o.r2+5);o.ly=o.el.y+o.sa*(o.r2+5)});
+      for(let it=0;it<80;it++){let moved=false;
+        for(let a=0;a<items.length;a++)for(let b=a+1;b<items.length;b++){const p=items[a],q=items[b];
+          if(Math.abs(p.lx-q.lx)<46&&Math.abs(p.ly-q.ly)<17){const push=(17-Math.abs(p.ly-q.ly))/2+0.6;
+            if(p.ly<=q.ly){p.ly-=push;q.ly+=push}else{p.ly+=push;q.ly-=push}moved=true}}
+        if(!moved)break}
+      items.forEach(o=>{o.ly=Math.max(10,Math.min(ch.height-10,o.ly))});
+      items.forEach(o=>{const mx=o.el.x+o.ca*o.r2,my=o.el.y+o.sa*o.r2;
+        ctx.beginPath();ctx.moveTo(o.el.x+o.ca*o.r1,o.el.y+o.sa*o.r1);ctx.lineTo(mx,my);
+        ctx.lineTo(o.lx+(o.al=='left'?-4:o.al=='right'?4:0),o.ly);
+        ctx.lineWidth=1.5;ctx.strokeStyle=PAL[o.i%PAL.length];ctx.setLineDash(o.y==0?[]:[4,3]);ctx.stroke();ctx.setLineDash([]);
+        ctx.beginPath();ctx.arc(o.el.x+o.ca*o.r1,o.el.y+o.sa*o.r1,2.2,0,7);ctx.fillStyle=PAL[o.i%PAL.length];ctx.fill()});
+      items.forEach(o=>{ctx.font=(o.y==0?'600 ':'')+'11px "Be Vietnam Pro",sans-serif';
+        const al=o.al,x=o.lx,yy=o.ly,w=ctx.measureText(o.tx).width;
+        ctx.fillStyle=col('--card');ctx.fillRect(al=='left'?x-2:al=='right'?x-w-2:x-w/2-2,yy-8,w+4,16);
+        ctx.textAlign=al;ctx.fillStyle=col(o.y==0?'--ink':'--mut');ctx.fillText(o.tx,x,yy);ctx.textAlign='center'});
+      ctx.restore()}};
+    mk(id,{type:'doughnut',data:{labels:L,datasets:ds},plugins:[plabel],options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},cutout:t=='pie'?0:'45%',layout:{padding:(typeof innerWidth!='undefined'&&innerWidth<560)?{top:66,left:52,right:52,bottom:8}:70},
+      plugins:{legend:{position:(typeof innerWidth!='undefined'&&innerWidth<560)?'bottom':'right',labels:{color:T}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${f(c.dataset.orig[c.dataIndex])}`}}}}});
     return}
   const hor=t=='bar';
   ds.forEach((d,y)=>{const c=(K==1&&B&&t!='line')?B.map(x=>x.startsWith('--')?col(x):x):col(K==1||y?'--y1':'--y0');d.backgroundColor=c;d.borderColor=c;if(t=='line'){d.tension=.2;d.fill=false}});
   const vt={ticks:{color:T,callback:v=>pct?v+'%':(v/1e9).toLocaleString('vi-VN')+' tỷ'},grid:{color:G}},ct={ticks:{color:T},grid:{color:G}};
-  mk(id,{type:t=='line'?'line':'bar',data:{labels:L,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},indexAxis:hor?'y':'x',
-    plugins:{legend:{display:K>1,labels:{color:T}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${f(c.raw)}`}}},scales:hor?{x:vt,y:ct}:{x:ct,y:vt}}});
+  const mx=Math.max(0,...S.flat().filter(v=>v!=null)),mn=Math.min(0,...S.flat().filter(v=>v!=null));
+  const vt2=dl?{...vt,suggestedMax:mx>0?mx*(hor?(gr?1.34:1.2):(gr?1.26:1.15)):undefined,suggestedMin:mn<0?mn*1.26:undefined}:vt;
+  const gplug={id:'gr',afterDatasetsDraw(ch){if(!dl)return;const ctx=ch.ctx;ctx.save();
+    ds.forEach((d,y)=>{if(dense&&y<K-1)return;ch.getDatasetMeta(y).data.forEach((el,i)=>{const v=S[i][y];if(v==null)return;const last=y==K-1;
+      ctx.font=(last?'600 ':'')+(dense?'10px':'11px')+' "Be Vietnam Pro",sans-serif';ctx.fillStyle=col(last?'--ink':'--mut');
+      if(t=='line'){ctx.textAlign='center';const above=last||v==0;ctx.textBaseline=above?'bottom':'top';ctx.fillText(vf(v),el.x,el.y+(above?-5:5));return}
+      if(hor){ctx.textAlign=v>=0?'left':'right';ctx.textBaseline='middle';ctx.fillText(vf(v),el.x+(v>=0?5:-5),el.y);
+        if(gr&&y==1&&gv[i]!=null&&!dense){const w=ctx.measureText(vf(v)).width;ctx.font='600 11px "Be Vietnam Pro",sans-serif';ctx.fillStyle=col(gv[i]>=0?'--pos':'--neg');ctx.fillText('('+gf(gv[i])+')',el.x+(v>=0?9+w:-9-w),el.y)}}
+      else{ctx.textAlign='center';ctx.textBaseline=v>=0?'bottom':'top';ctx.fillText(vf(v),el.x,el.y+(v>=0?-3:3));
+        if(gr&&y==1&&gv[i]!=null&&!dense){ctx.font='600 11px "Be Vietnam Pro",sans-serif';ctx.fillStyle=col(gv[i]>=0?'--pos':'--neg');ctx.fillText(gf(gv[i]),el.x,el.y+(v>=0?-18:18))}}
+    })});
+    ctx.restore()}};
+  const tcb={label:c=>`${c.dataset.label}: ${f(c.raw)}`};if(gr)tcb.footer=items=>'Tăng trưởng so với cùng kỳ: '+gf(gv[items[0].dataIndex]);
+  mk(id,{type:t=='line'?'line':'bar',data:{labels:L,datasets:ds},plugins:dl?[gplug]:[],options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},indexAxis:hor?'y':'x',
+    plugins:{legend:{display:K>1,labels:{color:T}},tooltip:{callbacks:tcb}},scales:hor?{x:vt2,y:ct}:{x:ct,y:vt2}}});
 }
 function cu(el){const v=+el.dataset.v,p=el.dataset.p=='1',h=el.innerHTML;
   if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
@@ -337,7 +379,23 @@ function render(){
   const shares=D.nhom.map((n,i)=>[0,1].map(y=>tot[y]?sn[i][y]/tot[y]*100:0));
   if(CT.c2=='stack'){
     const card=$('#c2').closest('.c'),nt=card.querySelector('.pn');if(nt)nt.textContent='';
-    mk('c2',{type:'bar',data:{labels:Y,datasets:D.nhom.map((n,i)=>({label:n,data:shares[i],backgroundColor:PAL[i%5]}))},options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},
+    const slabel={id:'slabel',afterDatasetsDraw(ch){const ctx=ch.ctx;ctx.save();ctx.font='600 11px "Be Vietnam Pro",sans-serif';ctx.textBaseline='middle';
+      const out=[];
+      ch.data.datasets.forEach((d,i)=>{ch.getDatasetMeta(i).data.forEach((el,y)=>{const v=d.data[y];if(v==null||v<1)return;const tx=v.toFixed(1).replace('.',',')+'%',midY=(el.y+el.base)/2;
+        if(el.base-el.y>=13){ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.3)';ctx.strokeText(tx,el.x,midY);ctx.fillStyle='#fff';ctx.fillText(tx,el.x,midY)}
+        else{const dir=y==0?-1:1;out.push({tx,midY,ly:midY,dir,i,x1:el.x+dir*el.width/2})}})});
+      [-1,1].forEach(dir=>{const g=out.filter(o=>o.dir==dir).sort((a,b)=>a.midY-b.midY);
+        g.forEach((o,j)=>{if(j&&o.ly<g[j-1].ly+16)o.ly=g[j-1].ly+16});
+        for(let j=g.length-1;j>=0;j--){const cap=ch.chartArea.bottom-8;if(g[j].ly>cap)g[j].ly=cap;
+          if(j&&g[j-1].ly>g[j].ly-16)g[j-1].ly=g[j].ly-16}});
+      out.forEach(o=>{const x2=o.x1+o.dir*14;
+        ctx.beginPath();ctx.moveTo(o.x1,o.midY);ctx.lineTo(x2,o.midY);ctx.lineTo(x2+o.dir*3,o.ly);
+        ctx.lineWidth=1.5;ctx.strokeStyle=PAL[o.i%5];ctx.stroke();
+        const txp=x2+o.dir*6,w=ctx.measureText(o.tx).width;
+        ctx.fillStyle=col('--card');ctx.fillRect(o.dir<0?txp-w-2:txp-2,o.ly-8,w+4,16);
+        ctx.textAlign=o.dir<0?'right':'left';ctx.fillStyle=col('--ink');ctx.fillText(o.tx,txp,o.ly)});
+      ctx.restore()}};
+    mk('c2',{type:'bar',data:{labels:Y,datasets:D.nhom.map((n,i)=>({label:n,data:shares[i],backgroundColor:PAL[i%5]}))},plugins:[slabel],options:{responsive:true,maintainAspectRatio:false,animation:{duration:650,easing:'easeOutQuart'},layout:{padding:{left:84,right:52}},
       scales:{x:{stacked:true,ticks:{color:col('--mut')}},y:{stacked:true,max:100,ticks:{color:col('--mut'),callback:v=>v+'%'},grid:{color:col('--line')}}},
       plugins:{legend:{labels:{color:col('--mut')}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${c.raw.toFixed(1).replace('.',',')}%`}}}}});
   }else draw('c2',D.nhom,shares,true);
